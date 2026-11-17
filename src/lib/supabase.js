@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { validateSupabaseConfig } from './config';
+import { validateSupabaseConfig } from './config.js';
 import projectConfig from './projectConfig.json';
 // Public browser configuration only. Database access is enforced by RLS and checked RPCs.
 const url = (import.meta.env.VITE_SUPABASE_URL || projectConfig.url || '').trim();

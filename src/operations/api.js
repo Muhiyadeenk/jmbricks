@@ -29,33 +29,23 @@ export async function catalog() {
     categories,
     activePurchases,
     purchaseItems,
-    stockMovements
+    stockMovements,
+    activeSales,
+    saleItems
   ] = await Promise.all([
-    allRows('production_inventory').then(rows=>rows.map(p=>{
-      const isBrick = p.kind === 'finished_brick';
-      // Formula: Available Stock = Total Production − Total Sold − Rejected Bricks + Other Receipts/Adjustments
-      const computedAvail = isBrick
-        ? calculateAvailableStock({
-            totalProduced: p.total_produced,
-            totalSold: p.total_sold,
-            totalRejected: p.total_rejected,
-            otherAdjustments: p.other_stock_change
-          })
-        : Number(p.available_quantity != null ? p.available_quantity : (p.other_stock_change || 0));
-
-      return {
-        ...p,
-        brick_size: p.production_brick_size,
-        default_quantity: p.production_default_quantity,
-        available_quantity: computedAvail,
-      };
-    })),
+    allRows('production_inventory').then(rows=>rows.map(p=>({
+      ...p,
+      brick_size: p.production_brick_size,
+      default_quantity: p.production_default_quantity,
+    }))),
     allRows('customers',q=>q.eq('is_active',true)),
     allRows('suppliers',q=>q.eq('is_active',true)),
     allRows('expense_categories',q=>q.eq('is_active',true)),
     allRows('purchases', q => q.is('deleted_at', null)).catch(() => []),
     allRows('purchase_items').catch(() => []),
     allRows('stock_movements').catch(() => []),
+    allRows('sales', q => q.is('deleted_at', null)).catch(() => []),
+    allRows('sale_items').catch(() => []),
   ]);
 
   // Calculate Total Purchased directly from active database purchase records (strictly excluding deleted purchases)
@@ -65,6 +55,15 @@ export async function catalog() {
   const purchasedByProduct = {};
   activeItems.forEach(item => {
     purchasedByProduct[item.product_id] = (purchasedByProduct[item.product_id] || 0) + Number(item.quantity || 0);
+  });
+
+  // Calculate Total Sold directly from active database sale records (strictly excluding deleted sales)
+  const activeSaleIds = new Set((activeSales || []).map(s => s.id));
+  const activeSoldItems = (saleItems || []).filter(item => activeSaleIds.has(item.sale_id));
+
+  const soldByProduct = {};
+  activeSoldItems.forEach(item => {
+    soldByProduct[item.product_id] = (soldByProduct[item.product_id] || 0) + Number(item.quantity || 0);
   });
 
   // Calculate production consumption and valid adjustments from stock movements
@@ -83,9 +82,23 @@ export async function catalog() {
     }
   });
 
-  // Apply accurate Total Purchased, Total Consumed in Production, and Available Stock to all raw materials
+  // Apply accurate Total Produced, Sold, and Available Stock to finished bricks and raw materials
   products.forEach(p => {
-    if (p.kind === 'raw_material') {
+    if (p.kind === 'finished_brick') {
+      const sold = soldByProduct[p.id] != null ? soldByProduct[p.id] : Number(p.total_sold || 0);
+      const produced = Number(p.total_produced || 0);
+      const rejected = Number(p.total_rejected || 0);
+      const otherAdj = Number(p.other_stock_change || 0);
+
+      p.total_sold = sold;
+      // Formula: Available Stock = Total Production − Total Sold − Rejected Bricks + Other Receipts/Adjustments
+      p.available_quantity = calculateAvailableStock({
+        totalProduced: produced,
+        totalSold: sold,
+        totalRejected: rejected,
+        otherAdjustments: otherAdj
+      });
+    } else if (p.kind === 'raw_material') {
       const purchased = purchasedByProduct[p.id] || 0;
       const consumed = consumedByProduct[p.id] || 0;
       const adjustments = adjustmentsByProduct[p.id] || 0;
@@ -151,299 +164,47 @@ export async function execute(request) {
  }
 }
 
-export async function updateSaleBill({ saleId, payload, originalSale, catalog, currentUserId }) {
-  // Always fetch fresh DB state to ensure accurate current items
-  let origRecord = originalSale?.record;
-  let origItems = originalSale?.items;
-  let origPayments = originalSale?.payments;
-
-  try {
-    const fresh = await detail('sales', saleId);
-    if (fresh && fresh.record) {
-      origRecord = fresh.record;
-      origItems = fresh.items;
-      origPayments = fresh.payments;
-    }
-  } catch (e) {
-    // Fall back to originalSale passed from form if fresh read fails
-  }
-
-  const userId = currentUserId || origRecord?.created_by || '631e8bd7-7f52-4119-bade-caa73a851f1d';
-  const receiptNum = origRecord?.receipt_number || saleId;
-
-  // 1. Update sale_items:
-  // Note: production_inventory calculates total_sold directly from active sale_items (where deleted_at IS NULL).
-  // Updating sale_items.quantity automatically and accurately updates total_sold and available_quantity in real time.
-  // We update existing rows in-place to preserve foreign key integrity with stock_movements.
-  const origItemByProduct = {};
-  (origItems || []).forEach(it => {
-    origItemByProduct[it.product_id] = it;
+export async function editSale({ requestId, saleId, payload }) {
+  const reqId = requestId || crypto.randomUUID();
+  const response = await supabase.rpc('edit_sale', {
+    p_request_id: reqId,
+    p_sale_id: saleId,
+    p_payload: payload
   });
-
-  const remainingOrigIds = new Set((origItems || []).map(it => it.id));
-
-  for (const newItem of payload.items) {
-    const existing = origItemByProduct[newItem.product_id];
-    if (existing) {
-      remainingOrigIds.delete(existing.id);
-      const { error: updItemErr } = await supabase
-        .from('sale_items')
-        .update({
-          quantity: Number(newItem.quantity),
-          unit_price: Number(newItem.price)
-        })
-        .eq('id', existing.id);
-      if (updItemErr) throw updItemErr;
-    } else {
-      const prod = catalog?.products?.find(p => p.id === newItem.product_id);
-      const { error: insItemErr } = await supabase
-        .from('sale_items')
-        .insert({
-          id: crypto.randomUUID(),
-          sale_id: saleId,
-          product_id: newItem.product_id,
-          product_name: prod?.name || 'Finished Brick',
-          product_code: prod?.code || '',
-          size_label: prod?.size_label || `${prod?.brick_size || 4}-inch`,
-          quantity: Number(newItem.quantity),
-          unit_price: Number(newItem.price),
-          cost_method: 'moving_weighted_average',
-        });
-      if (insItemErr) throw insItemErr;
-    }
+  if (response.error) {
+    const err = new Error(response.error.message || 'Unable to update sales bill. Please try again.');
+    err.code = response.error.code;
+    err.uncertain = !response.status || response.status >= 500 || !response.error.code;
+    throw err;
   }
-
-  // Remove any items that are no longer part of the bill (if not referenced by stock_movements)
-  for (const idToDelete of remainingOrigIds) {
-    try {
-      await supabase.from('sale_items').delete().eq('id', idToDelete);
-    } catch (e) {
-      // If foreign key prevents delete, set quantity to 0 so it no longer counts in sales or total_sold
-      try {
-        await supabase.from('sale_items').update({ quantity: 0 }).eq('id', idToDelete);
-      } catch (err) {
-        // Ignored
-      }
-    }
-  }
-
-  // 2. Update sales record
-  // Note: in PostgreSQL, 'total' is a generated column and cannot be updated directly.
-  // Postgres automatically recalculates 'total' when 'subtotal' and 'discount' are updated.
-  const subtotal = payload.items.reduce((s, it) => s + (Number(it.quantity) || 0) * (Number(it.price) || 0), 0);
-  const discount = Number(payload.discount) || 0;
-
-  const saleUpdatePayload = {
-    sale_date: payload.date,
-    customer_id: payload.contact_id || null,
-    customer_name: payload.name || origRecord?.customer_name,
-    customer_phone: payload.phone || origRecord?.customer_phone || '',
-    subtotal,
-    discount,
-    notes: payload.notes || '',
-  };
-
-  let { error: updateSaleErr } = await supabase
-    .from('sales')
-    .update(saleUpdatePayload)
-    .eq('id', saleId);
-
-  // If subtotal is also a generated column in this schema, retry without it
-  if (updateSaleErr && updateSaleErr.message && /subtotal.*DEFAULT/i.test(updateSaleErr.message)) {
-    delete saleUpdatePayload.subtotal;
-    const retry = await supabase
-      .from('sales')
-      .update(saleUpdatePayload)
-      .eq('id', saleId);
-    updateSaleErr = retry.error;
-  }
-
-  if (updateSaleErr) throw updateSaleErr;
-
-  // 4. Update customer_payments
-  const paidAmount = Number(payload.paid) || 0;
-  const existingPayments = origPayments || [];
-
-  if (existingPayments.length <= 1) {
-    if (existingPayments.length === 1) {
-      if (paidAmount > 0) {
-        const { error: payErr } = await supabase
-          .from('customer_payments')
-          .update({
-            amount: paidAmount,
-            payment_method: payload.payment_method || 'cash',
-            payment_date: payload.date || origRecord?.sale_date,
-          })
-          .eq('id', existingPayments[0].id);
-        if (payErr) throw payErr;
-      } else {
-        const { error: delPayErr } = await supabase
-          .from('customer_payments')
-          .delete()
-          .eq('id', existingPayments[0].id);
-        if (delPayErr) {
-          // If deletion violates foreign key constraint, set amount to 0
-          await supabase
-            .from('customer_payments')
-            .update({ amount: 0 })
-            .eq('id', existingPayments[0].id);
-        }
-      }
-    } else if (paidAmount > 0) {
-      const { error: insPayErr } = await supabase
-        .from('customer_payments')
-        .insert({
-          id: crypto.randomUUID(),
-          request_id: crypto.randomUUID(),
-          sale_id: saleId,
-          payment_date: payload.date || origRecord?.sale_date,
-          amount: paidAmount,
-          payment_method: payload.payment_method || 'cash',
-          notes: '',
-          created_by: userId,
-        });
-      if (insPayErr) throw insPayErr;
-    }
-  }
-
-  return { id: saleId, receipt_number: receiptNum };
+  return response.data;
 }
 
-export async function syncProductionCementStock({ payload, originalStatus, catalog, currentUserId }) {
-  if (!payload || !payload.items || !Array.isArray(payload.items)) return;
+export async function updateSaleBill({ saleId, payload, originalSale, catalog, currentUserId }) {
+  const formattedPayload = {
+    date: payload.date,
+    contact_id: payload.contact_id || null,
+    name: payload.name || originalSale?.record?.customer_name || '',
+    phone: payload.phone || originalSale?.record?.customer_phone || '',
+    discount: payload.discount != null && payload.discount !== '' ? String(payload.discount) : '0',
+    notes: payload.notes || '',
+    items: (payload.items || []).map(it => ({
+      id: it.id,
+      product_id: it.product_id,
+      quantity: Number(it.quantity),
+      price: Number(it.price)
+    }))
+  };
 
-  const totalCementNeeded = payload.items.reduce((s, r) => s + Number(r.cement_packs_used || 0), 0);
-  if (totalCementNeeded <= 0 && payload.status !== 'reversed') return;
+  return await editSale({
+    requestId: crypto.randomUUID(),
+    saleId,
+    payload: formattedPayload
+  });
+}
 
-  // Find Cement product in catalog or database
-  let cementProduct = catalog?.products?.find(p =>
-    p.kind === 'raw_material' && (p.name.toLowerCase().includes('cement') || (p.code && p.code.toLowerCase().includes('cement')))
-  );
-  if (!cementProduct) {
-    const { data: prods } = await supabase
-      .from('products')
-      .select('*')
-      .eq('kind', 'raw_material');
-    cementProduct = prods?.find(p => p.name.toLowerCase().includes('cement') || (p.code && p.code.toLowerCase().includes('cement')));
-  }
-  if (!cementProduct) return;
-
-  const isCompleting = payload.status === 'completed' && originalStatus !== 'completed';
-  const isEditingCompleted = payload.status === 'completed' && originalStatus === 'completed';
-  const isReversing = payload.status === 'reversed';
-
-  const userId = currentUserId || '631e8bd7-7f52-4119-bade-caa73a851f1d';
-  const ref = payload.reference_number || payload.id;
-
-  // 1. Fetch current cement balance from latest stock movement
-  const { data: latestSm } = await supabase
-    .from('stock_movements')
-    .select('balance_after')
-    .eq('product_id', cementProduct.id)
-    .order('posting_number', { ascending: false })
-    .limit(1);
-
-  let currentBalance = 0;
-  if (latestSm && latestSm.length > 0 && latestSm[0].balance_after != null) {
-    currentBalance = Number(latestSm[0].balance_after);
-  } else {
-    currentBalance = Number(cementProduct.available_quantity || 0);
-  }
-
-  let quantityChange = 0;
-  let reason = '';
-
-  if (isCompleting) {
-    // Check for existing deduction for this session to prevent double deduction
-    const { data: existingSm } = await supabase
-      .from('stock_movements')
-      .select('id')
-      .eq('product_id', cementProduct.id)
-      .eq('production_session_id', payload.id)
-      .lt('quantity_change', 0);
-
-    if (existingSm && existingSm.length > 0) {
-      // Already deducted, do not double-deduct
-      return;
-    }
-
-    if (currentBalance < totalCementNeeded) {
-      throw new Error(`Insufficient cement stock! Production requires ${totalCementNeeded} bags of cement, but only ${currentBalance} bags are available. Cannot allow negative cement stock.`);
-    }
-
-    quantityChange = -totalCementNeeded;
-    reason = `Production ${ref}: auto-deducted ${totalCementNeeded} bags cement`;
-  } else if (isEditingCompleted) {
-    // Check previous net deduction for this session
-    const { data: previousMovements } = await supabase
-      .from('stock_movements')
-      .select('quantity_change')
-      .eq('product_id', cementProduct.id)
-      .eq('production_session_id', payload.id);
-
-    const netPreviouslyDeducted = (previousMovements || []).reduce((s, m) => s - Number(m.quantity_change), 0);
-    const diff = netPreviouslyDeducted - totalCementNeeded;
-
-    if (diff !== 0) {
-      if (diff < 0 && currentBalance < -diff) {
-        throw new Error(`Insufficient cement stock! Updating production requires ${-diff} more bags of cement, but only ${currentBalance} bags are available.`);
-      }
-      quantityChange = diff;
-      reason = diff < 0
-        ? `Edit production ${ref}: deducted ${-diff} additional bags cement`
-        : `Edit production ${ref}: restored ${diff} unused bags cement to stock`;
-    }
-  } else if (isReversing) {
-    // Look up what cement was deducted for this session
-    const { data: existingDeductions } = await supabase
-      .from('stock_movements')
-      .select('quantity_change')
-      .eq('product_id', cementProduct.id)
-      .eq('production_session_id', payload.id)
-      .lt('quantity_change', 0);
-
-    const alreadyDeducted = (existingDeductions || []).reduce((s, m) => s + Math.abs(Number(m.quantity_change)), 0);
-    const cementToRestore = alreadyDeducted > 0 ? alreadyDeducted : totalCementNeeded;
-
-    if (cementToRestore <= 0) return;
-
-    // Check if reversal was already posted
-    const { data: existingReversals } = await supabase
-      .from('stock_movements')
-      .select('quantity_change')
-      .eq('product_id', cementProduct.id)
-      .eq('production_session_id', payload.id)
-      .gt('quantity_change', 0);
-
-    const alreadyRestored = (existingReversals || []).reduce((s, m) => s + Number(m.quantity_change), 0);
-    const netToRestore = cementToRestore - alreadyRestored;
-
-    if (netToRestore <= 0) return;
-
-    quantityChange = netToRestore;
-    reason = `Delete production ${ref}: restored ${netToRestore} bags cement to stock`;
-  }
-
-  if (quantityChange !== 0) {
-    const newBalance = currentBalance + quantityChange;
-    if (newBalance < 0) {
-      throw new Error(`Cannot complete production: Cement stock would become negative (${newBalance} bags).`);
-    }
-
-    const movementPayload = {
-      id: crypto.randomUUID(),
-      request_id: crypto.randomUUID(),
-      product_id: cementProduct.id,
-      movement_date: payload.date,
-      movement_type: 'adjustment',
-      quantity_change: quantityChange,
-      balance_after: newBalance,
-      created_by: userId,
-      reason,
-      production_session_id: payload.id
-    };
-
-    const { error: smErr } = await supabase.from('stock_movements').insert(movementPayload);
-    if (smErr) throw smErr;
-  }
+export async function syncProductionCementStock() {
+  // Direct client-side stock_movements writes are deprecated and removed.
+  // All stock ledger mutations are enforced exclusively via database RPCs.
+  return Promise.resolve();
 }

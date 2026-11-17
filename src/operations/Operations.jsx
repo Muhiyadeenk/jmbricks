@@ -315,7 +315,7 @@ function StockPage({catalog,settings,owner,open,onHistory}){
          {p.kind==='finished_brick'?<Brick/>:<Package size={68} color="#2b6b47"/>}
        </div>
        <h3>{p.name}</h3>
-       <p>{p.kind==='finished_brick'?`${p.length_mm} × ${p.width_mm} × ${p.height_mm} mm`:isCement ? 'Standard 50kg Bags' : p.unit}{p.size_label?` · ${p.size_label}`:''}</p>
+       <p>{p.kind==='finished_brick'?(p.length_mm != null && p.width_mm != null && p.height_mm != null ? `${p.length_mm} × ${p.width_mm} × ${p.height_mm} mm${p.size_label ? ` · ${p.size_label}` : ''}` : (p.size_label ? `${p.size_label} Standard Block` : `${p.unit || 'Standard Brick'}`)):(isCement ? 'Standard 50kg Bags' : `${p.unit || 'Material'}${p.size_label ? ` · ${p.size_label}` : ''}`)}</p>
        <div className="product-numbers">
          <div>
            <strong>{p.is_stocked?number(p.available_quantity):'—'}</strong>
