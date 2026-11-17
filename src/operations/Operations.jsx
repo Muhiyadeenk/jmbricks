@@ -4,6 +4,7 @@ import {Plus,Search,RefreshCw,History,Package,Factory,Wallet,ShoppingBag,Shoppin
 import {Button,Card,Badge,EmptyState,Field,SectionTitle,Table,Dialog,Brick,number} from '../components';
 import {supabase} from '../lib/supabase';
 import {catalog as loadCatalog,history,formats,detail,movements,currency,today,execute,updateSaleBill} from './api';
+import {getSaleBrickSizes} from './calculations';
 import {parseDeliveryLocations,formatWhatsAppInvoiceMessage} from './locationHelpers';
 import {shareInvoiceViaWhatsApp,downloadBlob} from './pdfInvoiceGenerator.js';
 import OperationForm,{titles} from './OperationForm';
@@ -449,8 +450,31 @@ export function formatPurchaseUnit(unit, quantity) {
 function HistoryPage({kind,revision,catalog,settings,canWrite,owner,open,onDetail,onEditSale}){
  const [filters,setFilters]=useState({search:'',from:'',to:'',category:'',status:'active'}),[page,setPage]=useState(0),[result,setResult]=useState({rows:[],count:0}),[loading,setLoading]=useState(true),[error,setError]=useState('');
  const [purchaseItemsMap,setPurchaseItemsMap]=useState({});
+ const [saleItemsMap,setSaleItemsMap]=useState({});
  const change=(key,value)=>{setFilters(f=>({...f,[key]:value}));setPage(0)};
  useEffect(()=>{let alive=true;setLoading(true);setError('');const timer=setTimeout(()=>{history(kind,filters,page).then(r=>{if(alive)setResult(r)}).catch(e=>{if(alive)setError(e.message)}).finally(()=>{if(alive)setLoading(false)})},200);return()=>{alive=false;clearTimeout(timer)}},[kind,filters,page,revision]);
+
+ useEffect(()=>{
+   if(kind!=='sales'||!result.rows.length){setSaleItemsMap({});return;}
+   let alive=true;
+   const ids=result.rows.map(r=>r.id);
+   supabase
+     .from('sale_items')
+     .select('sale_id,product_id,product_name,product_code,size_label,quantity')
+     .in('sale_id',ids)
+     .then(({data,error})=>{
+       if(alive&&data&&!error){
+         const map={};
+         data.forEach(it=>{
+           if(!map[it.sale_id])map[it.sale_id]=[];
+           map[it.sale_id].push(it);
+         });
+         setSaleItemsMap(map);
+       }
+     })
+     .catch(()=>{});
+   return()=>{alive=false};
+ },[kind,result.rows]);
 
  useEffect(()=>{
    if(kind!=='purchases'||!result.rows.length){setPurchaseItemsMap({});return;}
@@ -509,6 +533,25 @@ function HistoryPage({kind,revision,catalog,settings,canWrite,owner,open,onDetai
    return <Badge tone="amber">Pending</Badge>;
  }
 
+ function renderBrickSizes(r){
+   const items=saleItemsMap[r.id]||r.items||[];
+   const sizes=getSaleBrickSizes(items,catalog,r);
+   if(!sizes.length) return <span style={{color:'#8d9991'}}>—</span>;
+
+   return (
+     <div className="brick-size-container" title={sizes.join(' + ')}>
+       {sizes.map(size=>{
+         const badgeClass=size==='5 Inch'?'size-5':size==='8 Inch'?'size-8':size==='4 Inch'?'size-4':size==='6 Inch'?'size-6':'size-default';
+         return (
+           <span key={size} className={`badge brick-size ${badgeClass}`}>
+             {size}
+           </span>
+         );
+       })}
+     </div>
+   );
+ }
+
  const f=formats[kind];
  const cols=[{key:f.date,label:'Date'},{key:f.search,label:kind==='sales'?'Customer Information':kind==='purchases'?'Supplier Name':kind==='production'?'Product':'Description'}];
  if(kind==='purchases'){
@@ -516,6 +559,13 @@ function HistoryPage({kind,revision,catalog,settings,canWrite,owner,open,onDetai
      {key:'raw_material',label:'Material Name',render:r=>getPurchaseSummary(r).material},
      {key:'quantity',label:'Quantity',render:r=>getPurchaseSummary(r).quantity}
    );
+ }
+ if(kind==='sales'){
+   cols.push({
+     key:'brick_size',
+     label:'Brick Size',
+     render:r=>renderBrickSizes(r)
+   });
  }
  if(kind==='production')cols.push({key:'quantity_produced',label:'Produced'},{key:'rejected_quantity',label:'Rejected'},{key:'net_quantity',label:'Net quantity'});
  else cols.push({key:kind==='expenses'?'amount':'total',label:kind==='sales'?'Total Sales':kind==='purchases'?'Total Purchase Amount':'Total Expense',render:r=>currency(kind==='expenses'?r.amount:r.total,r.currency)});

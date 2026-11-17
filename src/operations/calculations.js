@@ -62,3 +62,69 @@ export function validateCementStock({ availableCement = 0, cementNeeded = 0 } = 
     errorMessage: sufficient ? null : `Insufficient cement stock! Production requires ${needed} bags of cement, but only ${avail} bags are available in stock. Cannot allow cement stock to become negative.`
   };
 }
+
+/**
+ * Extracts unique brick sizes from sales bill items, catalog lookup, or fallback row.
+ * Handles 5 Inch, 8 Inch, 4 Inch, 6 Inch or other brick sizes.
+ * Returns sorted array of sizes, e.g. ['5 Inch'], ['8 Inch'], ['5 Inch', '8 Inch'].
+ */
+export function getSaleBrickSizes(items = [], catalog = null, fallbackRow = null) {
+  const sizeSet = new Set();
+
+  function matchSize(val) {
+    if (val == null) return null;
+    const s = String(val).trim().toLowerCase();
+    if (!s) return null;
+    // 5 Inch / JM-5
+    if (s === '5' || s === '5-inch' || s === '5 inch' || s === '5inch' || s.includes('jm-5') || s.includes('5-inch') || s.includes('5 inch') || s.includes('5inch')) {
+      return '5 Inch';
+    }
+    // 8 Inch / JM-8
+    if (s === '8' || s === '8-inch' || s === '8 inch' || s === '8inch' || s.includes('jm-8') || s.includes('8-inch') || s.includes('8 inch') || s.includes('8inch')) {
+      return '8 Inch';
+    }
+    // 4 Inch / JM-4
+    if (s === '4' || s === '4-inch' || s === '4 inch' || s === '4inch' || s.includes('jm-4') || s.includes('4-inch') || s.includes('4 inch')) {
+      return '4 Inch';
+    }
+    // 6 Inch / JM-6
+    if (s === '6' || s === '6-inch' || s === '6 inch' || s === '6inch' || s.includes('jm-6') || s.includes('6-inch') || s.includes('6 inch')) {
+      return '6 Inch';
+    }
+    const m = s.match(/(\d+)\s*-?\s*inch/);
+    if (m) {
+      return `${m[1]} Inch`;
+    }
+    return null;
+  }
+
+  (items || []).forEach(it => {
+    // Skip deleted or zeroed lines
+    if (it.quantity != null && Number(it.quantity) <= 0) return;
+
+    let detected = null;
+    if (catalog?.products?.length && it.product_id) {
+      const p = catalog.products.find(prod => prod.id === it.product_id);
+      if (p) {
+        detected = matchSize(p.brick_size) || matchSize(p.size_label) || matchSize(p.code) || matchSize(p.name);
+      }
+    }
+    if (!detected) {
+      detected = matchSize(it.size_label) || matchSize(it.product_code) || matchSize(it.product_name) || matchSize(it.description);
+    }
+    if (detected) sizeSet.add(detected);
+  });
+
+  if (sizeSet.size === 0 && fallbackRow) {
+    const fromRow = matchSize(fallbackRow.product) || matchSize(fallbackRow.product_name) || matchSize(fallbackRow.size_label) || matchSize(fallbackRow.description);
+    if (fromRow) sizeSet.add(fromRow);
+  }
+
+  const order = ['4 Inch', '5 Inch', '6 Inch', '8 Inch'];
+  return Array.from(sizeSet).sort((a, b) => {
+    const ia = order.indexOf(a);
+    const ib = order.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    return a.localeCompare(b);
+  });
+}

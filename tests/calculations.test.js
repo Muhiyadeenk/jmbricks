@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cents,lineCents,totals,quantityRules,calculateAvailableStock,calculateCementConsumption,validateCementStock,calculateRawMaterialStock} from '../src/operations/calculations.js';
+import {cents,lineCents,totals,quantityRules,calculateAvailableStock,calculateCementConsumption,validateCementStock,calculateRawMaterialStock,getSaleBrickSizes} from '../src/operations/calculations.js';
 test('exact-cent money conversion avoids binary float arithmetic',()=>{assert.equal(cents('0.29'),29n);assert.equal(cents('1500.05'),150005n);});
 test('fractional material quantities round per line',()=>{assert.equal(lineCents('0.125','0.04'),1n);assert.equal(lineCents('10.5','4'),4200n);});
 test('multi-item sale totals distinguish discount and cash received',()=>{assert.deepEqual(totals([{quantity:'50',price:'30'},{quantity:'2',price:'20'}],'10','200'),{subtotal:1540,total:1530,balance:1330,valid:true});});
@@ -101,4 +101,90 @@ test('calculateRawMaterialStock correctly computes available stock from purchase
     calculateRawMaterialStock({ totalPurchased: 10, totalConsumed: 20, otherAdjustments: 0 }),
     0
   );
+});
+
+test('getSaleBrickSizes accurately extracts and displays brick sizes (Case 1, Case 2, Case 3)', () => {
+  const catalog = {
+    products: [
+      { id: 'p-5', code: 'JM-5', name: '5-inch Brick', brick_size: 5, size_label: '5-inch' },
+      { id: 'p-8', code: 'JM-8', name: '8-inch Brick', brick_size: 8, size_label: '8-inch' },
+      { id: 'p-4', code: 'JM-4', name: '4-inch Brick', brick_size: 4, size_label: '4-inch' }
+    ]
+  };
+
+  // Case 1 – Only 5 Inch Bricks
+  assert.deepEqual(
+    getSaleBrickSizes([{ product_id: 'p-5', quantity: 300 }], catalog),
+    ['5 Inch']
+  );
+
+  // Case 2 – Only 8 Inch Bricks
+  assert.deepEqual(
+    getSaleBrickSizes([{ product_id: 'p-8', quantity: 200 }], catalog),
+    ['8 Inch']
+  );
+
+  // Case 3 – Both 5 Inch and 8 Inch Bricks
+  assert.deepEqual(
+    getSaleBrickSizes(
+      [
+        { product_id: 'p-5', quantity: 300 },
+        { product_id: 'p-8', quantity: 150 }
+      ],
+      catalog
+    ),
+    ['5 Inch', '8 Inch']
+  );
+
+  // Multiple products of the same size deduplicated to single entry
+  assert.deepEqual(
+    getSaleBrickSizes(
+      [
+        { product_id: 'p-5', quantity: 300 },
+        { product_id: 'p-5', quantity: 200 },
+        { product_name: '5-inch Brick', quantity: 50 }
+      ],
+      catalog
+    ),
+    ['5 Inch']
+  );
+
+  // Deduplication with both sizes and multiple items
+  assert.deepEqual(
+    getSaleBrickSizes(
+      [
+        { product_id: 'p-5', quantity: 100 },
+        { product_id: 'p-8', quantity: 200 },
+        { product_id: 'p-5', quantity: 300 },
+        { product_id: 'p-8', quantity: 400 }
+      ],
+      catalog
+    ),
+    ['5 Inch', '8 Inch']
+  );
+
+  // Zero quantity items (deleted or zeroed) are ignored
+  assert.deepEqual(
+    getSaleBrickSizes(
+      [
+        { product_id: 'p-5', quantity: 0 },
+        { product_id: 'p-8', quantity: 250 }
+      ],
+      catalog
+    ),
+    ['8 Inch']
+  );
+
+  // Fallback to row fields if items array is empty
+  assert.deepEqual(
+    getSaleBrickSizes([], catalog, { product: '5-inch Brick' }),
+    ['5 Inch']
+  );
+  assert.deepEqual(
+    getSaleBrickSizes([], catalog, { product: '8-inch Brick' }),
+    ['8 Inch']
+  );
+
+  // Empty returns empty array
+  assert.deepEqual(getSaleBrickSizes([], catalog), []);
 });
