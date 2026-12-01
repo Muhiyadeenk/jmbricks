@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { LayoutDashboard, ShoppingBag, ShoppingCart, Package, Factory, Wallet, ChartNoAxesCombined, Settings, Layers, Menu, LogOut, ShieldCheck, Database, X, MoreHorizontal } from 'lucide-react';
+import { LayoutDashboard, ShoppingBag, Clock, ShoppingCart, Package, Factory, Wallet, ChartNoAxesCombined, Settings, Layers, Menu, LogOut, ShieldCheck, Database, X, MoreHorizontal } from 'lucide-react';
 import { Button, Card, Field, Badge, EmptyState, SectionTitle } from './components';
 import { supabase } from './lib/supabase';
 import { useAuth } from './auth/AuthProvider';
 import Operations from './operations/Operations';
-const pages = [ ['Dashboard','/',LayoutDashboard], ['Sales','/sales',ShoppingBag], ['Purchases','/purchases',ShoppingCart], ['Stock','/stock',Package], ['Production','/production',Factory], ['Expenses','/expenses',Wallet], ['Reports','/reports',ChartNoAxesCombined], ['Settings','/settings',Settings] ];
+const pages = [ ['Dashboard','/',LayoutDashboard], ['Sales','/sales',ShoppingBag], ['Pending Sales','/pending-sales',Clock], ['Purchases','/purchases',ShoppingCart], ['Stock','/stock',Package], ['Production','/production',Factory], ['Expenses','/expenses',Wallet], ['Reports','/reports',ChartNoAxesCombined], ['Settings','/settings',Settings] ];
 const bottomNavPages = [ ['Home','/',LayoutDashboard], ['Sales','/sales',ShoppingBag], ['Production','/production',Factory], ['Stock','/stock',Package] ];
 export default function ConnectedWorkspace() {
   const { session, signOut } = useAuth();
@@ -17,11 +17,12 @@ export default function ConnectedWorkspace() {
   const [reload, setReload] = useState(0);
   const [mobile, setMobile] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-  const isMoreActive = ['/purchases', '/expenses', '/reports', '/settings'].some(p => location.pathname === p || location.pathname.startsWith(p + '/'));
+  const isMoreActive = ['/pending-sales', '/purchases', '/expenses', '/reports', '/settings'].some(p => location.pathname === p || location.pathname.startsWith(p + '/'));
 
   const titleMap = {
     '/': 'Dashboard',
     '/sales': 'Sales',
+    '/pending-sales': 'Pending Sales',
     '/purchases': 'Purchases',
     '/stock': 'Stock',
     '/production': 'Production',

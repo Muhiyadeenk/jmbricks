@@ -917,56 +917,6 @@ td:last-child, th:last-child { padding-right: 14px; }
   background: #F4F7F5;
   border: 1px solid #dbe2dd;
 }
-
-/* ── BRICK SIZE BADGES (PREVIOUS SALES TABLE) ────────────────────────────── */
-.brick-size-container {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  vertical-align: middle;
-}
-.badge.brick-size {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 8px;
-  font-size: 11.5px;
-  font-weight: 600;
-  border-radius: 6px;
-  line-height: 1.25;
-  white-space: nowrap;
-  letter-spacing: 0.15px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-}
-/* Case 1: 5 Inch - subtle fresh forest green tone */
-.badge.brick-size.size-5 {
-  color: #176442;
-  background: #E8F5EE;
-  border: 1px solid #C4E5D3;
-}
-/* Case 2: 8 Inch - subtle clean slate/indigo blue tone */
-.badge.brick-size.size-8 {
-  color: #1E4D7B;
-  background: #EDF4FA;
-  border: 1px solid #C6DCF0;
-}
-/* 4 Inch - subtle warm amber */
-.badge.brick-size.size-4 {
-  color: #7A4B10;
-  background: #FAF3E8;
-  border: 1px solid #EDD9B8;
-}
-/* 6 Inch - subtle violet */
-.badge.brick-size.size-6 {
-  color: #554477;
-  background: #F3EDFA;
-  border: 1px solid #D9C8ED;
-}
-.badge.brick-size.size-default {
-  color: #556a5d;
-  background: #F4F7F5;
-  border: 1px solid #dbe2dd;
-}
 .bottom-note {
   display: flex;
   align-items: center;
@@ -4614,5 +4564,35 @@ dialog:has(.a4-invoice-wrapper) {
 
   .kpi-strip {
     grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* ── PENDING SALES PAGE ───────────────────────────────────────────────────── */
+.pending-sales-stats-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+.pending-sales-desktop-table {
+  display: block;
+}
+
+.pending-sales-mobile-cards {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .pending-sales-stats-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .pending-sales-desktop-table {
+    display: none !important;
+  }
+
+  .pending-sales-mobile-cards {
+    display: flex !important;
+    flex-direction: column;
+    gap: 14px;
+    margin: 16px 0;
   }
 }

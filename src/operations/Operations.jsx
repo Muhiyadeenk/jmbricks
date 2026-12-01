@@ -4,11 +4,11 @@ import {Plus,Search,RefreshCw,History,Package,Factory,Wallet,ShoppingBag,Shoppin
 import {Button,Card,Badge,EmptyState,Field,SectionTitle,Table,Dialog,Brick,number} from '../components';
 import {supabase} from '../lib/supabase';
 import {catalog as loadCatalog,history,formats,detail,movements,currency,today,execute,updateSaleBill} from './api';
-import {getSaleBrickSizes} from './calculations';
 import {parseDeliveryLocations,formatWhatsAppInvoiceMessage} from './locationHelpers';
 import {shareInvoiceViaWhatsApp,downloadBlob} from './pdfInvoiceGenerator.js';
 import OperationForm,{titles} from './OperationForm';
 import SalesInvoice from './SalesInvoice';
+import PendingSales from './PendingSales';
 import Reports,{LiveDashboard} from './Reports';
 import Production,{ProductionOverview,displayDate} from './Production';
 const blankCatalog={products:[],customers:[],suppliers:[],categories:[]};
@@ -219,9 +219,9 @@ export default function Operations({profile,settings}) {
         <>
           <div className="operations-heading">
             <div>
-              <span className="eyebrow">{page === 'stock' ? 'STOCK' : page === 'expenses' ? 'EXPENSES' : page.toUpperCase()}</span>
-              <h1>{page === 'stock' ? 'Stock' : formats[page]?.title || (page === 'production' ? 'Production Records' : 'Reports')}</h1>
-              <p>{page === 'production' ? 'Record daily brick production and automatically sync cement stock.' : `Business records · ${displayDate(today(settings.timezone))}`}</p>
+              <span className="eyebrow">{page === 'stock' ? 'STOCK' : page === 'expenses' ? 'EXPENSES' : page === 'pending-sales' ? 'PENDING SALES' : page.toUpperCase()}</span>
+              <h1>{page === 'stock' ? 'Stock' : page === 'pending-sales' ? 'Pending Sales' : formats[page]?.title || (page === 'production' ? 'Production Records' : 'Reports')}</h1>
+              <p>{page === 'production' ? 'Record daily brick production and automatically sync cement stock.' : page === 'pending-sales' ? `Sales records with outstanding customer payments · ${displayDate(today(settings.timezone))}` : `Business records · ${displayDate(today(settings.timezone))}`}</p>
             </div>
             <Button variant="secondary" onClick={() => setRevision(v => v + 1)}>
               <RefreshCw size={15} />
@@ -238,6 +238,15 @@ export default function Operations({profile,settings}) {
       )}
       {page === 'stock' && <StockPage catalog={catalog} settings={settings} owner={owner} open={open} onHistory={setStockHistory} />}
       {(page === 'production' || productionNew) && <Production catalog={catalog} settings={settings} profile={profile} revision={revision} onChanged={() => setRevision(v => v + 1)} openNew={productionNew} onOpened={() => setProductionNew(false)} />}
+      {page === 'pending-sales' && (
+        <PendingSales
+          revision={revision}
+          catalog={catalog}
+          settings={settings}
+          onViewSale={id => setSelected({ kind: 'sales', id })}
+          onGoToSales={() => navigate('/sales')}
+        />
+      )}
       {formats[page] && page !== 'production' && <HistoryPage key={page} kind={page} revision={revision} catalog={catalog} settings={settings} canWrite={canWrite} owner={owner} open={open} onDetail={id => setSelected({ kind: page, id })} onEditSale={handleStartEditSale} />}
       {page === 'production' && owner && (
         <Card className="product-config-card" style={{ marginTop: '24px' }}>
@@ -316,7 +325,7 @@ function StockPage({catalog,settings,owner,open,onHistory}){
          {p.kind==='finished_brick'?<Brick/>:<Package size={68} color="#2b6b47"/>}
        </div>
        <h3>{p.name}</h3>
-       <p>{p.kind==='finished_brick'?(p.length_mm != null && p.width_mm != null && p.height_mm != null ? `${p.length_mm} × ${p.width_mm} × ${p.height_mm} mm${p.size_label ? ` · ${p.size_label}` : ''}` : (p.size_label ? `${p.size_label} Standard Block` : `${p.unit || 'Standard Brick'}`)):(isCement ? 'Standard 50kg Bags' : `${p.unit || 'Material'}${p.size_label ? ` · ${p.size_label}` : ''}`)}</p>
+       <p>{p.kind==='finished_brick'?`${p.length_mm} × ${p.width_mm} × ${p.height_mm} mm`:isCement ? 'Standard 50kg Bags' : p.unit}{p.size_label?` · ${p.size_label}`:''}</p>
        <div className="product-numbers">
          <div>
            <strong>{p.is_stocked?number(p.available_quantity):'—'}</strong>
@@ -450,31 +459,8 @@ export function formatPurchaseUnit(unit, quantity) {
 function HistoryPage({kind,revision,catalog,settings,canWrite,owner,open,onDetail,onEditSale}){
  const [filters,setFilters]=useState({search:'',from:'',to:'',category:'',status:'active'}),[page,setPage]=useState(0),[result,setResult]=useState({rows:[],count:0}),[loading,setLoading]=useState(true),[error,setError]=useState('');
  const [purchaseItemsMap,setPurchaseItemsMap]=useState({});
- const [saleItemsMap,setSaleItemsMap]=useState({});
  const change=(key,value)=>{setFilters(f=>({...f,[key]:value}));setPage(0)};
  useEffect(()=>{let alive=true;setLoading(true);setError('');const timer=setTimeout(()=>{history(kind,filters,page).then(r=>{if(alive)setResult(r)}).catch(e=>{if(alive)setError(e.message)}).finally(()=>{if(alive)setLoading(false)})},200);return()=>{alive=false;clearTimeout(timer)}},[kind,filters,page,revision]);
-
- useEffect(()=>{
-   if(kind!=='sales'||!result.rows.length){setSaleItemsMap({});return;}
-   let alive=true;
-   const ids=result.rows.map(r=>r.id);
-   supabase
-     .from('sale_items')
-     .select('sale_id,product_id,product_name,product_code,size_label,quantity')
-     .in('sale_id',ids)
-     .then(({data,error})=>{
-       if(alive&&data&&!error){
-         const map={};
-         data.forEach(it=>{
-           if(!map[it.sale_id])map[it.sale_id]=[];
-           map[it.sale_id].push(it);
-         });
-         setSaleItemsMap(map);
-       }
-     })
-     .catch(()=>{});
-   return()=>{alive=false};
- },[kind,result.rows]);
 
  useEffect(()=>{
    if(kind!=='purchases'||!result.rows.length){setPurchaseItemsMap({});return;}
@@ -533,25 +519,6 @@ function HistoryPage({kind,revision,catalog,settings,canWrite,owner,open,onDetai
    return <Badge tone="amber">Pending</Badge>;
  }
 
- function renderBrickSizes(r){
-   const items=saleItemsMap[r.id]||r.items||[];
-   const sizes=getSaleBrickSizes(items,catalog,r);
-   if(!sizes.length) return <span style={{color:'#8d9991'}}>—</span>;
-
-   return (
-     <div className="brick-size-container" title={sizes.join(' + ')}>
-       {sizes.map(size=>{
-         const badgeClass=size==='5 Inch'?'size-5':size==='8 Inch'?'size-8':size==='4 Inch'?'size-4':size==='6 Inch'?'size-6':'size-default';
-         return (
-           <span key={size} className={`badge brick-size ${badgeClass}`}>
-             {size}
-           </span>
-         );
-       })}
-     </div>
-   );
- }
-
  const f=formats[kind];
  const cols=[{key:f.date,label:'Date'},{key:f.search,label:kind==='sales'?'Customer Information':kind==='purchases'?'Supplier Name':kind==='production'?'Product':'Description'}];
  if(kind==='purchases'){
@@ -559,13 +526,6 @@ function HistoryPage({kind,revision,catalog,settings,canWrite,owner,open,onDetai
      {key:'raw_material',label:'Material Name',render:r=>getPurchaseSummary(r).material},
      {key:'quantity',label:'Quantity',render:r=>getPurchaseSummary(r).quantity}
    );
- }
- if(kind==='sales'){
-   cols.push({
-     key:'brick_size',
-     label:'Brick Size',
-     render:r=>renderBrickSizes(r)
-   });
  }
  if(kind==='production')cols.push({key:'quantity_produced',label:'Produced'},{key:'rejected_quantity',label:'Rejected'},{key:'net_quantity',label:'Net quantity'});
  else cols.push({key:kind==='expenses'?'amount':'total',label:kind==='sales'?'Total Sales':kind==='purchases'?'Total Purchase Amount':'Total Expense',render:r=>currency(kind==='expenses'?r.amount:r.total,r.currency)});

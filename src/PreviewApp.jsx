@@ -1,14 +1,15 @@
 import {ProductionForm,defaults} from './operations/Production';
 import React,{useState,useCallback} from 'react';
-import {HashRouter,NavLink,Routes,Route,useLocation,Link} from 'react-router-dom';
-import {LayoutDashboard,ShoppingBag,ShoppingCart,Package,Factory,Wallet,ChartNoAxesCombined,Settings,Plus,ArrowUpRight,ArrowRight,Menu,ChevronDown,CalendarDays,Search,TriangleAlert,Users,Truck,PanelLeftClose,Layers,Check,Info,X,MoreHorizontal} from 'lucide-react';
+import {HashRouter,NavLink,Routes,Route,useLocation,Link,useNavigate} from 'react-router-dom';
+import {LayoutDashboard,ShoppingBag,Clock,ShoppingCart,Package,Factory,Wallet,ChartNoAxesCombined,Settings,Plus,ArrowUpRight,ArrowRight,Menu,ChevronDown,CalendarDays,Search,TriangleAlert,Users,Truck,PanelLeftClose,Layers,Check,Info,X,MoreHorizontal,Eye,ExternalLink,RotateCcw} from 'lucide-react';
 import {ResponsiveContainer,AreaChart,Area,XAxis,YAxis,CartesianGrid,Tooltip,BarChart,Bar} from 'recharts';
 import {Button,Card,Badge,SectionTitle,StatCard,Table,EmptyState,Dialog,Field,Brick,money,number} from './components';
 import {products,sales,purchases,expenses,production,weekly,monthly,previewDate} from './sampleData';
 import './styles.css';
 import Reports from './operations/Reports';
 import {sampleReportSnapshot} from './sampleReports';
-const navigation=[['Dashboard','/',LayoutDashboard],['Sales','/sales',ShoppingBag],['Purchases','/purchases',ShoppingCart],['Stock','/stock',Package],['Production','/production',Factory],['Expenses','/expenses',Wallet],['Reports','/reports',ChartNoAxesCombined],['Settings','/settings',Settings]];
+import {filterPendingSales,getPaidAmount,getPaymentStatus,getRemainingAmount,summarizePendingSales} from './operations/pendingSalesHelpers';
+const navigation=[['Dashboard','/',LayoutDashboard],['Sales','/sales',ShoppingBag],['Pending Sales','/pending-sales',Clock],['Purchases','/purchases',ShoppingCart],['Stock','/stock',Package],['Production','/production',Factory],['Expenses','/expenses',Wallet],['Reports','/reports',ChartNoAxesCombined],['Settings','/settings',Settings]];
 const bottomNavPages=[['Dashboard','/',LayoutDashboard],['Sales','/sales',ShoppingBag],['Production','/production',Factory],['Stock','/stock',Package]];
 const status=p=>p.stock===0?'Out of Stock':p.stock<=p.min?'Low Stock':'In Stock';
 export default function PreviewApp(){
@@ -22,7 +23,7 @@ export default function PreviewApp(){
   const fmt=n=>money(n,currency);
   const data=empty?[]:sales;
   const previewLoader=useCallback((from,to)=>sampleReportSnapshot(from,to,empty),[empty]);
-  const isMoreActive=['/purchases','/expenses','/reports','/settings'].includes(location.pathname);
+  const isMoreActive=['/pending-sales','/purchases','/expenses','/reports','/settings'].includes(location.pathname);
 
   function getGreeting() {
     const hour = new Date().getHours();
@@ -48,7 +49,7 @@ export default function PreviewApp(){
         <nav>
           {navigation.map(([label,path,Icon],i)=>(
             <React.Fragment key={path}>
-              {i===6 && <div className="nav-divider"/>}
+              {label==='Reports' && <div className="nav-divider"/>}
               <NavLink to={path} end onClick={()=>setMobile(false)} title={label}>
                 <Icon size={20}/>
                 <span>{label}</span>
@@ -190,6 +191,7 @@ export default function PreviewApp(){
           <Routes>
             <Route path="/" element={null}/>
             <Route path="/stock" element={<Stock empty={empty} fmt={fmt} open={setModal}/>}/>
+            <Route path="/pending-sales" element={<PreviewPendingSales empty={empty} fmt={fmt} open={setModal}/>}/>
             {['sales','purchases','production','expenses'].map(kind=>(
               <Route key={kind} path={`/${kind}`} element={<History kind={kind} empty={empty} fmt={fmt} open={setModal}/>}/>
             ))}
@@ -252,7 +254,7 @@ export default function PreviewApp(){
     </div>
   );
 }
-const descriptions={'Sales':'Keep every order and customer payment in view.','Purchases':'Track suppliers, incoming goods, and payments.','Stock Management':'Know what is available. Plan what comes next.','Production':'Turn daily production into a clear stock picture.','Expenses':'Small daily costs, clearly accounted for.','Reports':'Simple insights to help you make better decisions.','Settings':'Set up the essentials for your business.'};
+const descriptions={'Sales':'Keep every order and customer payment in view.','Pending Sales':'Sales records with outstanding customer payments.','Purchases':'Track suppliers, incoming goods, and payments.','Stock Management':'Know what is available. Plan what comes next.','Production':'Turn daily production into a clear stock picture.','Expenses':'Small daily costs, clearly accounted for.','Reports':'Simple insights to help you make better decisions.','Settings':'Set up the essentials for your business.'};
 function SalesChart({empty,fmt}){const[period,setPeriod]=useState('Weekly');const series=empty?[]:period==='Weekly'?weekly:monthly;return <Card className="chart-card"><SectionTitle title="Sales performance" subtitle={period==='Weekly'?'6–12 October 2026 · sample data':'May–October 2026 · October is partial'} action={<div className="segmented">{['Weekly','Monthly'].map(v=><button className={period===v?'active':''} key={v} onClick={()=>setPeriod(v)}>{v}</button>)}</div>}/><div className="chart-total">{fmt(series.reduce((a,v)=>a+v.sales,0))}<span>{period==='Weekly'?'This sample week':'Sample period'}<span className="legend-dot"/> Sales revenue</span></div>{empty?<EmptyState title="Your first sale starts the story" description="Sales trends will appear here once transactions are recorded."/>:<div className="chart" role="img" aria-label={`${period} sample sales chart; values available in table below`}><ResponsiveContainer width="100%" height="100%"><AreaChart data={series} margin={{top:15,right:12,left:-20,bottom:0}}><CartesianGrid vertical={false} stroke="#edf0ed" strokeDasharray="4 4"/><XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill:'#839087',fontSize:12}} dy={10}/><YAxis axisLine={false} tickLine={false} tickFormatter={n=>`${n/1000}k`} tick={{fill:'#839087',fontSize:11}}/><Tooltip formatter={v=>[fmt(v),'Sales']} contentStyle={{borderRadius:10,border:'1px solid #e1e7e2'}}/><Area type="monotone" dataKey="sales" stroke="#287754" strokeWidth={2.5} fill="#e8f2eb" activeDot={{r:5}} isAnimationActive={false}/></AreaChart></ResponsiveContainer></div>}<details className="chart-data"><summary>View chart values</summary><div>{series.map(s=><span key={s.name}>{s.name}: {fmt(s.sales)}</span>)}</div></details></Card>}
 function TransactionCard({title,to,rows,fmt,onRow}){return <Card><SectionTitle title={title} subtitle="Latest activity in your business" action={<Link className="text-link" to={to}>View all<ArrowRight size={14}/></Link>}/><Table rows={rows} onRow={onRow} columns={[{key:'name',label:to==='/sales'?'Customer':'Supplier',render:r=><div className="name-cell"><strong>{r.name}</strong><small>{r.id} · {r.date.slice(8)} Oct 2026</small></div>},{key:'total',label:'Amount',render:r=><strong>{fmt(r.total)}</strong>},{key:'status',label:'Payment',render:r=><Badge tone={r.paid===r.total?'green':'amber'}>{r.paid===r.total?'Paid':'Partial'}</Badge>}]}/></Card>}
 function Stock({empty,fmt,open}){const[q,setQ]=useState(''),[filter,setFilter]=useState('All products');const list=(empty?[]:products).filter(p=>`${p.name} ${p.code} ${p.size}`.toLowerCase().includes(q.toLowerCase())&&(filter==='All products'||status(p)===filter));return <><div className="toolbar"><div className="search"><Search size={18}/><input aria-label="Search products" placeholder="Search product name, code or size…" value={q} onChange={e=>setQ(e.target.value)}/></div><select aria-label="Stock status" value={filter} onChange={e=>setFilter(e.target.value)}>{['All products','In Stock','Low Stock','Out of Stock'].map(s=><option key={s}>{s}</option>)}</select></div><div className="stock-layout"><div className="product-grid">{list.length?list.map((p,i)=><Card className="product-card" key={p.id}><div className="product-top"><span>{p.code}</span><Badge tone={p.stock>p.min?'green':p.stock===0?'neutral':'amber'}>{status(p)}</Badge></div><div className="brick-stage"><Brick variant={i}/></div><h3>{p.name}</h3><p>{p.size}</p><div className="product-numbers"><div><strong>{number(p.stock)}</strong><small>bricks available</small></div><b>{fmt(p.price)}<small>per brick</small></b></div><div className="product-footer">Minimum stock <strong>{number(p.min)} bricks</strong></div></Card>):<Card><EmptyState/></Card>}</div><Card className="inventory-aside"><span className="eyebrow">BUILT FOR YOUR BUSINESS</span><Brick/><h2>A stronger view<br/>of your stock.</h2><p>One place for every brick size, every quantity, and your next production decision.</p><div className="inventory-tip"><TriangleAlert size={20}/><div><strong>{empty?'No stock alerts':'2 products need attention'}</strong><p>Keep an eye on minimum levels before accepting new orders.</p></div></div><Button variant="secondary" onClick={()=>open('Add Production')}><Factory size={17}/>Add production</Button><small>Sample quantities · millimetres (mm)</small></Card></div></>}
@@ -264,4 +266,96 @@ function DemoProduction({close}){
  const [initial]=useState(()=>({id:'demo-unsaved',revision:0,status:'draft',date:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),notes:'',items:[{product_id:'',size:'',production_lines:'',default_quantity:'',actual_quantity:'',rejected_quantity:0,cement_packs_used:0}]}));
  const catalog={products:products.map(p=>({...p,id:String(p.id),brick_size:Number(p.name.split('-')[0]),default_quantity:defaults[Number(p.name.split('-')[0])],kind:'finished_brick',is_active:true,available_quantity:p.stock}))};
  return <ProductionForm initial={initial} catalog={catalog} settings={{timezone:'Asia/Kolkata'}} owner canWrite error={error} onClose={close} onSubmit={()=>setError('Nothing saved: this is demo mode. Return to sign-in and connect Supabase to save production and update stock.')}/>;
+}
+
+function PreviewPendingSales({empty,fmt,open}){
+  const navigate=useNavigate();
+  const [search,setSearch]=useState('');
+  const [from,setFrom]=useState('');
+  const [to,setTo]=useState('');
+  const source=empty?[]:sales;
+  const rows=filterPendingSales(source,{search,from,to});
+  const summary=summarizePendingSales(rows);
+  const hasFilters=Boolean(search.trim()||from||to);
+
+  return (
+    <div className="pending-sales-page">
+      <div className="stats-grid pending-sales-stats-grid" style={{marginBottom:'16px'}}>
+        <StatCard label="Total Outstanding Amount" value={fmt(summary.totalOutstanding)} icon={Wallet} tone="amber" foot={`Remaining balance across ${summary.count} ${summary.count===1?'sale':'sales'}`}/>
+        <StatCard label="Total Pending Sales" value={number(summary.count)} icon={Clock} tone="amber" foot={`${summary.partialCount} partial · ${summary.unpaidCount} pending`}/>
+        <StatCard label="Customers with Pending Payments" value={number(summary.uniqueCustomerCount)} icon={Users} tone="neutral" foot="Customers with remaining balance > ₹0"/>
+      </div>
+      <div className="toolbar filter-toolbar">
+        <div className="filter-date-row">
+          <Field label="From Date" type="date" value={from} onChange={e=>setFrom(e.target.value)}/>
+          <Field label="To Date" type="date" min={from} value={to} onChange={e=>setTo(e.target.value)}/>
+        </div>
+        <div className="filter-action-row">
+          <div className="search">
+            <Search size={18}/>
+            <input aria-label="Search pending sales by customer name" placeholder="Search customer name…" value={search} onChange={e=>setSearch(e.target.value)}/>
+          </div>
+          {hasFilters&&(
+            <Button type="button" variant="secondary" onClick={()=>{setSearch('');setFrom('');setTo('');}}>
+              <RotateCcw size={14}/> Clear Filters
+            </Button>
+          )}
+        </div>
+      </div>
+      <Card>
+        <SectionTitle title="Pending Sales" subtitle={`${summary.count} ${summary.count===1?'sale':'sales'} with outstanding balance · Total: ${fmt(summary.totalOutstanding)}`} action={<Link className="btn secondary" to="/sales"><ShoppingBag size={15}/> Go to Sales</Link>}/>
+        {rows.length===0?(
+          <EmptyState title={hasFilters?'No matching pending sales':'No pending sales'} description={hasFilters?'Try clearing or adjusting the customer search or date range.':'All sample sales are fully paid.'}/>
+        ):(
+          <>
+            <div className="pending-sales-desktop-table">
+              <Table rows={rows} columns={[
+                {key:'date',label:'Date',render:r=><div className="name-cell"><strong>{r.date}</strong><small>{r.id}</small></div>},
+                {key:'name',label:'Customer Information',render:r=><div className="name-cell"><strong>{r.name}</strong><small>{r.product}</small></div>},
+                {key:'total',label:'Total Sales',render:r=><strong>{fmt(r.total)}</strong>},
+                {key:'paid',label:'Paid Amount',render:r=><span style={{color:'#176B48',fontWeight:600}}>{fmt(getPaidAmount(r))}</span>},
+                {key:'remaining',label:'Remaining Amount',render:r=><Badge tone="amber">{fmt(getRemainingAmount(r))}</Badge>},
+                {key:'status',label:'Payment Status',render:r=>{const st=getPaymentStatus(r);return <Badge tone={st==='Partial'?'amber':'red'}>{st}</Badge>;}},
+                {key:'actions',label:'Actions',render:r=><div style={{display:'inline-flex',gap:'6px',alignItems:'center'}}><Button variant="secondary" onClick={()=>open(r)}><Eye size={14}/> View</Button><Button variant="secondary" onClick={()=>navigate('/sales')}><ExternalLink size={14}/> Sales</Button></div>}
+              ]}/>
+            </div>
+            <div className="pending-sales-mobile-cards">
+              {rows.map(r=>{
+                const st=getPaymentStatus(r);
+                return (
+                  <div className="purchase-card" key={r.id}>
+                    <div className="purchase-card-header">
+                      <div>
+                        <div className="purchase-card-supplier">{r.name}</div>
+                        <div className="purchase-card-date">{r.date} · {r.id}</div>
+                      </div>
+                      <Badge tone={st==='Partial'?'amber':'red'}>{st}</Badge>
+                    </div>
+                    <div className="purchase-card-grid">
+                      <div className="purchase-card-stat">
+                        <span className="purchase-card-label">Total Sales</span>
+                        <strong className="purchase-card-val total-amount">{fmt(r.total)}</strong>
+                      </div>
+                      <div className="purchase-card-stat">
+                        <span className="purchase-card-label">Paid Amount</span>
+                        <strong className="purchase-card-val" style={{color:'#176B48'}}>{fmt(getPaidAmount(r))}</strong>
+                      </div>
+                      <div className="purchase-card-stat full-width">
+                        <span className="purchase-card-label">Remaining Amount</span>
+                        <strong className="purchase-card-val balance-due">{fmt(getRemainingAmount(r))}</strong>
+                      </div>
+                    </div>
+                    <div className="purchase-card-actions">
+                      <Button variant="secondary" onClick={()=>open(r)}><Eye size={15}/> View</Button>
+                      <Button variant="secondary" onClick={()=>navigate('/sales')}><ExternalLink size={15}/> Sales</Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </Card>
+    </div>
+  );
 }
