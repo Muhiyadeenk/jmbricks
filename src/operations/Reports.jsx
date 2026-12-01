@@ -354,7 +354,18 @@ export default function Reports({ settings, revision, owner, previewLoader, prev
         custMap[cName].balance += Number(sale.outstanding_balance || 0);
       });
       salesByCustomer = Object.values(custMap);
-      salesTransactions = dbDetails.sales;
+      const deliverySummaryBySale = {};
+      relevantItems.forEach(it => {
+        if (!it.delivery_date) return;
+        const prod = dbDetails.products.find(p => p.id === it.product_id);
+        const label = prod?.size_label || (prod?.brick_size ? `${prod.brick_size}-inch` : '') || it.product_name || 'Bricks';
+        if (!deliverySummaryBySale[it.sale_id]) deliverySummaryBySale[it.sale_id] = [];
+        deliverySummaryBySale[it.sale_id].push(`${label}: ${formatDateDisplay(it.delivery_date)}`);
+      });
+      salesTransactions = dbDetails.sales.map(sale => ({
+        ...sale,
+        delivery_dates_summary: (deliverySummaryBySale[sale.id] || []).join(' · ')
+      }));
       s.bricks_sold = totalVol;
       s.invoice_count = dbDetails.sales.length;
     } else {

@@ -158,7 +158,8 @@ export function formatWhatsAppInvoiceMessage({
         const qty = Number(it.quantity || 0).toLocaleString('en-IN');
         const rate = Number(it.unit_price ?? it.price ?? 0);
         const amt = (Number(it.quantity || 0) * rate).toLocaleString('en-IN');
-        lines.push(`  • ${name}: ${qty} bricks @ ₹${rate} = ₹${amt}`);
+        const delTag = it.delivery_date ? ` [📅 ${it.delivery_date}]` : '';
+        lines.push(`  • ${name}${delTag}: ${qty} bricks @ ₹${rate} = ₹${amt}`);
       });
     }
 
@@ -187,7 +188,8 @@ export function formatWhatsAppInvoiceMessage({
       const amt = (Number(it.quantity || 0) * rate).toLocaleString('en-IN');
       const itLoc = (itemLocations && itemLocations.find(l => l.product_id === it.product_id)?.location) || it.location;
       const locTag = itLoc ? ` [📍 ${itLoc}]` : '';
-      lines.push(`• ${name}${locTag}: ${qty} bricks @ ₹${rate} = ₹${amt}`);
+      const delTag = it.delivery_date ? ` [📅 ${it.delivery_date}]` : '';
+      lines.push(`• ${name}${locTag}${delTag}: ${qty} bricks @ ₹${rate} = ₹${amt}`);
     });
   }
 

@@ -437,6 +437,9 @@ export function buildInvoicePdfBytes(data, logoData = null) {
       if (itLoc) {
         desc += ` (${itLoc})`;
       }
+      if (item.delivery_date) {
+        desc += ` [Del: ${formatDateDisplay(item.delivery_date)}]`;
+      }
       const rate = Number(item.unit_price ?? item.unit_cost ?? 0);
       const qty = Number(item.quantity || 0);
       const amt = item.line_total != null ? Number(item.line_total) : qty * rate;

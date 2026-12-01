@@ -164,19 +164,24 @@ export default function SaleForm({
   // Sale Items
   const [items, setItems] = useState(() => {
     if (initial.items && initial.items.length > 0) {
-      return initial.items.map(it => ({
+      return initial.items.map((it, idx) => ({
+        _uid: it.id || it._uid || `item-${idx}`,
+        id: it.id,
         product_id: it.product_id || '',
         quantity: it.quantity != null ? String(it.quantity) : '',
         price: it.price != null ? String(it.price) : '',
-        location: it.location || ''
+        location: it.location || '',
+        delivery_date: it.delivery_date || ''
       }));
     }
     const firstBrick = availableBricks[0];
     return [{
+      _uid: 'item-0',
       product_id: firstBrick?.id || '',
       quantity: '',
       price: firstBrick ? String(firstBrick.selling_price || '') : '',
-      location: ''
+      location: '',
+      delivery_date: ''
     }];
   });
 
@@ -314,11 +319,16 @@ export default function SaleForm({
   function addItem() {
     const unselected = availableBricks.find(b => !items.some(it => it.product_id === b.id));
     const target = unselected || availableBricks[0];
+    const uid = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `item-${Date.now()}-${Math.random()}`;
     setItems(old => [...old, {
+      _uid: uid,
       product_id: target?.id || '',
       quantity: '',
       price: target ? String(target.selling_price || '0') : '',
-      location: ''
+      location: '',
+      delivery_date: ''
     }]);
   }
 
@@ -785,18 +795,22 @@ export default function SaleForm({
       if (!it.product_id || Number(it.quantity) <= 0) return;
       if (!aggregatedMap[it.product_id]) {
         aggregatedMap[it.product_id] = {
+          id: it.id,
           product_id: it.product_id,
           quantity: 0,
-          price: it.price
+          price: it.price,
+          delivery_date: it.delivery_date || null
         };
       }
       aggregatedMap[it.product_id].quantity += Number(it.quantity);
     });
 
     const dbItems = Object.values(aggregatedMap).map(it => ({
+      ...(it.id ? { id: it.id } : {}),
       product_id: it.product_id,
       quantity: String(it.quantity),
-      price: String(it.price)
+      price: String(it.price),
+      delivery_date: it.delivery_date || null
     }));
 
     const payload = {
@@ -848,12 +862,18 @@ export default function SaleForm({
             {review.items.map((it, idx) => {
               const p = availableBricks.find(b => b.id === it.product_id);
               const customLoc = it.location?.trim();
+              const delDate = it.delivery_date?.trim();
               return (
-                <div key={idx} style={{ fontSize: '14px', marginBottom: '4px', paddingLeft: review.deliveryLocation ? '10px' : '0' }}>
+                <div key={it._uid || idx} style={{ fontSize: '14px', marginBottom: '4px', paddingLeft: review.deliveryLocation ? '10px' : '0' }}>
                   <strong>{it.quantity} bricks</strong> of {p?.name || 'Brick'} @ {currency(it.price, settings.currency)}
                   {customLoc && (
                     <span style={{ display: 'inline-block', marginLeft: '6px', fontSize: '12.5px', color: '#1a6640', fontWeight: 600, background: '#eaf4ee', padding: '1px 6px', borderRadius: '4px' }}>
                       📍 {customLoc}
+                    </span>
+                  )}
+                  {delDate && (
+                    <span style={{ display: 'inline-block', marginLeft: '6px', fontSize: '12.5px', color: '#1a6640', fontWeight: 600, background: '#eaf4ee', padding: '1px 6px', borderRadius: '4px' }}>
+                      📅 Delivery: {delDate.split('-').reverse().join('-')}
                     </span>
                   )}
                 </div>
@@ -1312,7 +1332,7 @@ export default function SaleForm({
                 const prod = availableBricks.find(b => b.id === item.product_id);
                 const lineTotal = (Number(item.quantity) || 0) * (Number(item.price) || 0);
                 return (
-                  <div className="entry-item" key={idx} style={{ padding: '14px', borderRadius: '12px', border: '1.5px solid #dce8de', background: '#fafdfa' }}>
+                  <div className="entry-item" key={item._uid || idx} style={{ padding: '14px', borderRadius: '12px', border: '1.5px solid #dce8de', background: '#fafdfa' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                       <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#254430' }}>
                         Item #{idx + 1}
@@ -1372,7 +1392,17 @@ export default function SaleForm({
                       />
                     </div>
 
-                    <div style={{ marginTop: '10px' }}>
+                    <div className="form-grid" style={{ marginTop: '10px', gap: '12px' }}>
+                      <Field label="Delivery Date (Optional)">
+                        <input
+                          type="date"
+                          aria-label={`Delivery Date for Item #${idx + 1}`}
+                          value={item.delivery_date || ''}
+                          onChange={e => updateItem(idx, 'delivery_date', e.target.value)}
+                          style={{ minHeight: '38px', fontSize: '13.5px' }}
+                        />
+                      </Field>
+
                       <Field label="Delivery Location (Optional)">
                         <input
                           type="text"

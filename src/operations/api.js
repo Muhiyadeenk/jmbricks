@@ -151,162 +151,44 @@ export async function execute(request) {
  }
 }
 
-export async function updateSaleBill({ saleId, payload, originalSale, catalog, currentUserId }) {
-  // Always fetch fresh DB state to ensure accurate current items
-  let origRecord = originalSale?.record;
-  let origItems = originalSale?.items;
-  let origPayments = originalSale?.payments;
-
-  try {
-    const fresh = await detail('sales', saleId);
-    if (fresh && fresh.record) {
-      origRecord = fresh.record;
-      origItems = fresh.items;
-      origPayments = fresh.payments;
-    }
-  } catch (e) {
-    // Fall back to originalSale passed from form if fresh read fails
-  }
-
-  const userId = currentUserId || origRecord?.created_by || '631e8bd7-7f52-4119-bade-caa73a851f1d';
-  const receiptNum = origRecord?.receipt_number || saleId;
-
-  // 1. Update sale_items:
-  // Note: production_inventory calculates total_sold directly from active sale_items (where deleted_at IS NULL).
-  // Updating sale_items.quantity automatically and accurately updates total_sold and available_quantity in real time.
-  // We update existing rows in-place to preserve foreign key integrity with stock_movements.
-  const origItemByProduct = {};
-  (origItems || []).forEach(it => {
-    origItemByProduct[it.product_id] = it;
+export async function editSale({ requestId, saleId, payload }) {
+  const reqId = requestId || crypto.randomUUID();
+  const response = await supabase.rpc('edit_sale', {
+    p_request_id: reqId,
+    p_sale_id: saleId,
+    p_payload: payload
   });
-
-  const remainingOrigIds = new Set((origItems || []).map(it => it.id));
-
-  for (const newItem of payload.items) {
-    const existing = origItemByProduct[newItem.product_id];
-    if (existing) {
-      remainingOrigIds.delete(existing.id);
-      const { error: updItemErr } = await supabase
-        .from('sale_items')
-        .update({
-          quantity: Number(newItem.quantity),
-          unit_price: Number(newItem.price)
-        })
-        .eq('id', existing.id);
-      if (updItemErr) throw updItemErr;
-    } else {
-      const prod = catalog?.products?.find(p => p.id === newItem.product_id);
-      const { error: insItemErr } = await supabase
-        .from('sale_items')
-        .insert({
-          id: crypto.randomUUID(),
-          sale_id: saleId,
-          product_id: newItem.product_id,
-          product_name: prod?.name || 'Finished Brick',
-          product_code: prod?.code || '',
-          size_label: prod?.size_label || `${prod?.brick_size || 4}-inch`,
-          quantity: Number(newItem.quantity),
-          unit_price: Number(newItem.price),
-          cost_method: 'moving_weighted_average',
-        });
-      if (insItemErr) throw insItemErr;
-    }
+  if (response.error) {
+    const err = new Error(response.error.message || 'Unable to update sales bill. Please try again.');
+    err.code = response.error.code;
+    err.uncertain = !response.status || response.status >= 500 || !response.error.code;
+    throw err;
   }
+  return response.data;
+}
 
-  // Remove any items that are no longer part of the bill (if not referenced by stock_movements)
-  for (const idToDelete of remainingOrigIds) {
-    try {
-      await supabase.from('sale_items').delete().eq('id', idToDelete);
-    } catch (e) {
-      // If foreign key prevents delete, set quantity to 0 so it no longer counts in sales or total_sold
-      try {
-        await supabase.from('sale_items').update({ quantity: 0 }).eq('id', idToDelete);
-      } catch (err) {
-        // Ignored
-      }
-    }
-  }
-
-  // 2. Update sales record
-  // Note: in PostgreSQL, 'total' is a generated column and cannot be updated directly.
-  // Postgres automatically recalculates 'total' when 'subtotal' and 'discount' are updated.
-  const subtotal = payload.items.reduce((s, it) => s + (Number(it.quantity) || 0) * (Number(it.price) || 0), 0);
-  const discount = Number(payload.discount) || 0;
-
-  const saleUpdatePayload = {
-    sale_date: payload.date,
-    customer_id: payload.contact_id || null,
-    customer_name: payload.name || origRecord?.customer_name,
-    customer_phone: payload.phone || origRecord?.customer_phone || '',
-    subtotal,
-    discount,
+export async function updateSaleBill({ saleId, payload, originalSale }) {
+  const formattedPayload = {
+    date: payload.date,
+    contact_id: payload.contact_id || null,
+    name: payload.name || originalSale?.record?.customer_name || '',
+    phone: payload.phone || originalSale?.record?.customer_phone || '',
+    discount: payload.discount != null && payload.discount !== '' ? String(payload.discount) : '0',
     notes: payload.notes || '',
+    items: (payload.items || []).map(it => ({
+      id: it.id,
+      product_id: it.product_id,
+      quantity: Number(it.quantity),
+      price: Number(it.price),
+      ...(it.delivery_date !== undefined ? { delivery_date: it.delivery_date || null } : {})
+    }))
   };
 
-  let { error: updateSaleErr } = await supabase
-    .from('sales')
-    .update(saleUpdatePayload)
-    .eq('id', saleId);
-
-  // If subtotal is also a generated column in this schema, retry without it
-  if (updateSaleErr && updateSaleErr.message && /subtotal.*DEFAULT/i.test(updateSaleErr.message)) {
-    delete saleUpdatePayload.subtotal;
-    const retry = await supabase
-      .from('sales')
-      .update(saleUpdatePayload)
-      .eq('id', saleId);
-    updateSaleErr = retry.error;
-  }
-
-  if (updateSaleErr) throw updateSaleErr;
-
-  // 4. Update customer_payments
-  const paidAmount = Number(payload.paid) || 0;
-  const existingPayments = origPayments || [];
-
-  if (existingPayments.length <= 1) {
-    if (existingPayments.length === 1) {
-      if (paidAmount > 0) {
-        const { error: payErr } = await supabase
-          .from('customer_payments')
-          .update({
-            amount: paidAmount,
-            payment_method: payload.payment_method || 'cash',
-            payment_date: payload.date || origRecord?.sale_date,
-          })
-          .eq('id', existingPayments[0].id);
-        if (payErr) throw payErr;
-      } else {
-        const { error: delPayErr } = await supabase
-          .from('customer_payments')
-          .delete()
-          .eq('id', existingPayments[0].id);
-        if (delPayErr) {
-          // If deletion violates foreign key constraint, set amount to 0
-          await supabase
-            .from('customer_payments')
-            .update({ amount: 0 })
-            .eq('id', existingPayments[0].id);
-        }
-      }
-    } else if (paidAmount > 0) {
-      const { error: insPayErr } = await supabase
-        .from('customer_payments')
-        .insert({
-          id: crypto.randomUUID(),
-          request_id: crypto.randomUUID(),
-          sale_id: saleId,
-          payment_date: payload.date || origRecord?.sale_date,
-          amount: paidAmount,
-          payment_method: payload.payment_method || 'cash',
-          notes: '',
-          created_by: userId,
-        });
-      if (insPayErr) throw insPayErr;
-    }
-  }
-
-  return { id: saleId, receipt_number: receiptNum };
+  return await editSale({
+    requestId: crypto.randomUUID(),
+    saleId,
+    payload: formattedPayload
+  });
 }
 
 export async function syncProductionCementStock({ payload, originalStatus, catalog, currentUserId }) {

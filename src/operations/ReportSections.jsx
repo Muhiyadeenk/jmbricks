@@ -463,7 +463,14 @@ export function SalesSection({ data, settings }) {
                     <td>{formatDateDisplay(sRow.date || sRow.sale_date)}</td>
                     <td><strong>S-{sRow.receipt_number || sRow.id?.slice(0, 8)}</strong></td>
                     <td>{sRow.customer_name || sRow.name || 'Customer'}</td>
-                    <td>{sRow.items_summary || sRow.product || 'Finished Bricks'}</td>
+                    <td>
+                      <div>{sRow.items_summary || sRow.product || 'Finished Bricks'}</div>
+                      {sRow.delivery_dates_summary && (
+                        <small style={{ display: 'block', color: '#176B48', fontSize: '11.5px', marginTop: '2px' }}>
+                          Delivery: {sRow.delivery_dates_summary}
+                        </small>
+                      )}
+                    </td>
                     <td style={{ textAlign: 'right', fontWeight: 700 }}>{currency(sRow.total, settings.currency)}</td>
                     <td style={{ textAlign: 'right', color: '#176B48' }}>{currency(sRow.amount_received ?? sRow.paid ?? 0, settings.currency)}</td>
                     <td style={{ textAlign: 'right', color: Number(sRow.outstanding_balance ?? 0) > 0 ? '#b45309' : '' }}>

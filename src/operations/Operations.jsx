@@ -132,10 +132,12 @@ export default function Operations({profile,settings}) {
           items: (saleData.items || []).map(i => {
             const locMatch = itemLocations?.find(l => l.product_id === i.product_id);
             return {
+              id: i.id,
               product_id: i.product_id,
               quantity: String(i.quantity),
               price: String(i.unit_price),
-              location: locMatch?.location || ''
+              location: locMatch?.location || '',
+              delivery_date: i.delivery_date || ''
             };
           }),
           originalSale: saleData

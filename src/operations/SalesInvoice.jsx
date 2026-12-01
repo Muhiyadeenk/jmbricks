@@ -559,6 +559,11 @@ function InvoiceSheet({
                         <td>
                           <strong className="item-title">{brickSizeLabel}</strong>
                           {prod?.code && <small className="item-sub"> · Code: {prod.code}</small>}
+                          {item.delivery_date && (
+                            <div style={{ fontSize: '11px', color: '#1a6640', fontWeight: 600, marginTop: '2px', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                              <Calendar size={11} /> Delivery Date: {formatDateDisplay(item.delivery_date)}
+                            </div>
+                          )}
                         </td>
                         <td style={{ textAlign: 'right', fontWeight: 600 }}>
                           {qty.toLocaleString('en-IN')} <span style={{ fontSize: '11px', color: '#687e70', fontWeight: 400 }}>nos</span>
@@ -593,6 +598,11 @@ function InvoiceSheet({
                         <td>
                           <strong className="item-title">{brickSizeLabel}</strong>
                           {prod?.code && <small className="item-sub"> · Code: {prod.code}</small>}
+                          {loc.delivery_date && (
+                            <div style={{ fontSize: '11px', color: '#1a6640', fontWeight: 600, marginTop: '2px', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                              <Calendar size={11} /> Delivery Date: {formatDateDisplay(loc.delivery_date)}
+                            </div>
+                          )}
                         </td>
                         <td style={{ textAlign: 'right', fontWeight: 600 }}>
                           {qty.toLocaleString('en-IN')} <span style={{ fontSize: '11px', color: '#687e70', fontWeight: 400 }}>nos</span>
@@ -631,6 +641,11 @@ function InvoiceSheet({
                             </div>
                           ) : null;
                         })()}
+                        {item.delivery_date && (
+                          <div style={{ fontSize: '11px', color: '#1a6640', fontWeight: 600, marginTop: '2px', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                            <Calendar size={11} /> Delivery Date: {formatDateDisplay(item.delivery_date)}
+                          </div>
+                        )}
                       </td>
                       <td style={{ textAlign: 'right', fontWeight: 600 }}>
                         {qty.toLocaleString('en-IN')} <span style={{ fontSize: '11px', color: '#687e70', fontWeight: 400 }}>nos</span>
