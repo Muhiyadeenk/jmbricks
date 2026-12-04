@@ -559,6 +559,14 @@ function InvoiceSheet({
                         <td>
                           <strong className="item-title">{brickSizeLabel}</strong>
                           {prod?.code && <small className="item-sub"> · Code: {prod.code}</small>}
+                          {(() => {
+                            const itLoc = item.delivery_location || item.location || (itemLocations && itemLocations.find(l => (l.id && l.id === item.id) || (!l.id && l.product_id === item.product_id))?.location);
+                            return itLoc ? (
+                              <div style={{ fontSize: '11px', color: '#1a6640', fontWeight: 600, marginTop: '2px', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                                <MapPin size={11} /> {itLoc}
+                              </div>
+                            ) : null;
+                          })()}
                           {item.delivery_date && (
                             <div style={{ fontSize: '11px', color: '#1a6640', fontWeight: 600, marginTop: '2px', display: 'flex', alignItems: 'center', gap: '3px' }}>
                               <Calendar size={11} /> Delivery Date: {formatDateDisplay(item.delivery_date)}
@@ -634,7 +642,7 @@ function InvoiceSheet({
                         <strong className="item-title">{brickSizeLabel}</strong>
                         {prod?.code && <small className="item-sub"> · Code: {prod.code}</small>}
                         {(() => {
-                          const itLoc = item.location || (itemLocations && itemLocations.find(l => l.product_id === item.product_id)?.location);
+                          const itLoc = item.delivery_location || item.location || (itemLocations && itemLocations.find(l => (l.id && l.id === item.id) || (!l.id && l.product_id === item.product_id))?.location);
                           return itLoc ? (
                             <div style={{ fontSize: '11px', color: '#1a6640', fontWeight: 600, marginTop: '2px', display: 'flex', alignItems: 'center', gap: '3px' }}>
                               <MapPin size={11} /> {itLoc}
@@ -666,6 +674,26 @@ function InvoiceSheet({
               )
             )}
           </tbody>
+          {((items && items.length > 0) || (extraLocations && extraLocations.length > 0)) && (
+            <tfoot>
+              <tr style={{ background: '#f4f9f5', borderTop: '1.5px solid #c5dccb' }}>
+                <td colSpan={3} style={{ fontWeight: 700, color: '#132e1e', textAlign: 'right', paddingRight: '12px' }}>
+                  Total ({(items?.length || 0) + (extraLocations?.length || 0)} {(items?.length || 0) + (extraLocations?.length || 0) === 1 ? 'item' : 'items'})
+                </td>
+                <td style={{ textAlign: 'right', fontWeight: 700, color: '#132e1e' }}>
+                  {(
+                    (items || []).reduce((s, it) => s + Number(it.quantity || 0), 0) +
+                    (extraLocations || []).reduce((s, loc) => s + Number(loc.quantity || 0), 0)
+                  ).toLocaleString('en-IN')}{' '}
+                  <span style={{ fontSize: '11px', color: '#687e70', fontWeight: 400 }}>nos</span>
+                </td>
+                <td />
+                <td style={{ textAlign: 'right', fontWeight: 800, color: '#1a6640' }}>
+                  {currency(subtotal, currencyCode)}
+                </td>
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
 

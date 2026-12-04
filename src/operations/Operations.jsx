@@ -130,13 +130,13 @@ export default function Operations({profile,settings}) {
           payment_method: saleData.payments?.[0]?.payment_method || 'cash',
           notes: userNotes,
           items: (saleData.items || []).map(i => {
-            const locMatch = itemLocations?.find(l => l.product_id === i.product_id);
+            const locMatch = itemLocations?.find(l => (l.id && l.id === i.id) || (!l.id && l.product_id === i.product_id));
             return {
               id: i.id,
               product_id: i.product_id,
               quantity: String(i.quantity),
               price: String(i.unit_price),
-              location: locMatch?.location || '',
+              location: i.delivery_location || locMatch?.location || '',
               delivery_date: i.delivery_date || ''
             };
           }),

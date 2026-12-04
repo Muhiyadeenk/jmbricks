@@ -55,10 +55,12 @@ export function formatSaleNotesWithLocations(userNotes, primaryLocation, extraLo
   const validItemLocs = (itemLocations || [])
     .filter(it => it && it.product_id && it.location && it.location.trim())
     .map(it => ({
+      ...(it.id ? { id: it.id } : {}),
       product_id: it.product_id,
       location: it.location.trim(),
       quantity: it.quantity ? String(it.quantity) : '',
-      price: it.price ? String(it.price) : ''
+      price: it.price ? String(it.price) : '',
+      ...(it.delivery_date ? { delivery_date: it.delivery_date } : {})
     }));
 
   // If no additional locations and no per-item locations, maintain existing simple format
@@ -186,7 +188,7 @@ export function formatWhatsAppInvoiceMessage({
       const qty = Number(it.quantity || 0).toLocaleString('en-IN');
       const rate = Number(it.unit_price ?? it.price ?? 0);
       const amt = (Number(it.quantity || 0) * rate).toLocaleString('en-IN');
-      const itLoc = (itemLocations && itemLocations.find(l => l.product_id === it.product_id)?.location) || it.location;
+      const itLoc = it.delivery_location || it.location || (itemLocations && itemLocations.find(l => (l.id && l.id === it.id) || (!l.id && l.product_id === it.product_id))?.location);
       const locTag = itLoc ? ` [📍 ${itLoc}]` : '';
       const delTag = it.delivery_date ? ` [📅 ${it.delivery_date}]` : '';
       lines.push(`• ${name}${locTag}${delTag}: ${qty} bricks @ ₹${rate} = ₹${amt}`);

@@ -713,11 +713,6 @@ export default function SaleForm({
       return;
     }
 
-    if (new Set(items.map(it => it.product_id)).size !== items.length) {
-      setLocalError('Use one line per brick product; combine repeated quantities.');
-      return;
-    }
-
     // Validate extra delivery locations
     for (let i = 0; i < extraLocations.length; i++) {
       const loc = extraLocations[i];
@@ -746,12 +741,14 @@ export default function SaleForm({
 
     // Prepare review payload with individual item delivery locations
     const resolvedItemLocations = items.map(it => {
-      const effLoc = (it.location && it.location.trim()) || deliveryLocation.trim() || selectedCustomer?.location || selectedCustomer?.place || selectedCustomer?.address || '';
+      const customLoc = (it.location && it.location.trim()) || '';
       return {
+        ...(it.id ? { id: it.id } : {}),
         product_id: it.product_id,
-        location: effLoc,
+        location: customLoc,
         quantity: it.quantity,
-        price: it.price
+        price: it.price,
+        delivery_date: it.delivery_date || ''
       };
     });
 
@@ -789,29 +786,28 @@ export default function SaleForm({
       review.itemLocations
     );
 
-    // Merge line items by product_id for database storage & stock movements
-    const aggregatedMap = {};
-    [...review.items, ...(review.extraLocations || [])].forEach(it => {
-      if (!it.product_id || Number(it.quantity) <= 0) return;
-      if (!aggregatedMap[it.product_id]) {
-        aggregatedMap[it.product_id] = {
-          id: it.id,
+    // Keep every brick line item separate (do not merge duplicate brick sizes)
+    const dbItems = [
+      ...review.items
+        .filter(it => it.product_id && Number(it.quantity) > 0)
+        .map(it => ({
+          ...(it.id ? { id: it.id } : {}),
           product_id: it.product_id,
-          quantity: 0,
-          price: it.price,
-          delivery_date: it.delivery_date || null
-        };
-      }
-      aggregatedMap[it.product_id].quantity += Number(it.quantity);
-    });
-
-    const dbItems = Object.values(aggregatedMap).map(it => ({
-      ...(it.id ? { id: it.id } : {}),
-      product_id: it.product_id,
-      quantity: String(it.quantity),
-      price: String(it.price),
-      delivery_date: it.delivery_date || null
-    }));
+          quantity: String(it.quantity),
+          price: String(it.price),
+          delivery_date: it.delivery_date || null,
+          delivery_location: (it.location && it.location.trim()) || null
+        })),
+      ...(review.extraLocations || [])
+        .filter(loc => loc.product_id && Number(loc.quantity) > 0)
+        .map(loc => ({
+          product_id: loc.product_id,
+          quantity: String(loc.quantity),
+          price: String(loc.price),
+          delivery_date: loc.delivery_date || null,
+          delivery_location: (loc.location && loc.location.trim()) || null
+        }))
+    ];
 
     const payload = {
       date: review.date,
@@ -1337,17 +1333,28 @@ export default function SaleForm({
                       <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#254430' }}>
                         Item #{idx + 1}
                       </span>
-                      {items.length > 1 && (
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label="Remove item"
-                          onClick={() => removeItem(idx)}
-                          style={{ color: '#b42318', padding: '4px', background: '#fff0ed', borderRadius: '6px', border: '1px solid #ffd4cc' }}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label={`Remove item ${idx + 1}`}
+                        disabled={items.length <= 1}
+                        onClick={() => removeItem(idx)}
+                        title={items.length <= 1 ? 'At least one item is required' : 'Remove item'}
+                        style={{
+                          color: '#b42318',
+                          padding: '4px 8px',
+                          background: '#fff0ed',
+                          borderRadius: '6px',
+                          border: '1px solid #ffd4cc',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                      >
+                        <Trash2 size={13} /> Remove
+                      </button>
                     </div>
 
                     <Field label="Brick Size">
@@ -1427,10 +1434,14 @@ export default function SaleForm({
               })}
             </div>
 
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '10px', padding: '8px 12px', background: '#f4f9f5', borderRadius: '8px', border: '1px solid #d5e6d8', fontSize: '13px', fontWeight: 600, color: '#254430', flexWrap: 'wrap', gap: '8px' }}>
+              <span>Total Quantity: <strong>{items.reduce((s, i) => s + (Number(i.quantity) || 0), 0).toLocaleString('en-IN')} bricks</strong></span>
+              <span>Items Subtotal: <strong style={{ color: '#1a6640' }}>{currency(items.reduce((s, i) => s + (Number(i.quantity) || 0) * (Number(i.price) || 0), 0), settings.currency)}</strong></span>
+            </div>
+
             <Button
               type="button"
               variant="secondary"
-              disabled={items.length >= 10}
               onClick={addItem}
               style={{ minHeight: '40px', width: '100%', justifyContent: 'center', marginTop: '8px', fontSize: '13.5px' }}
             >
@@ -1613,7 +1624,7 @@ export default function SaleForm({
                   Billing Breakdown
                 </span>
                 <span style={{ fontSize: '12px', color: '#4a6955', fontWeight: 600 }}>
-                  {items.reduce((s, i) => s + (Number(i.quantity) || 0), 0).toLocaleString()} bricks total
+                  {allFormItems.reduce((s, i) => s + (Number(i.quantity) || 0), 0).toLocaleString('en-IN')} bricks total
                 </span>
               </div>
 

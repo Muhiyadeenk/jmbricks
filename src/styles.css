@@ -1054,6 +1054,15 @@ input:focus, select:focus, textarea:focus {
   box-shadow: 0 0 0 3px rgba(23, 107, 72, 0.12);
   outline: none;
 }
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
 select { width: auto; min-height: 42px; }
 .field {
   display: flex;

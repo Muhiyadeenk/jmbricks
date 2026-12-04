@@ -127,7 +127,7 @@ export async function detail(kind,id) {
   const f=formats[kind];
   const {data,error}=await supabase.from(f.table).select('*').eq('id',id).single();
   if(error)throw error;
-  const items=kind==='sales'?await allRows('sale_items',q=>q.eq('sale_id',id)):kind==='purchases'?await allRows('purchase_items',q=>q.eq('purchase_id',id)):[];
+  const items=kind==='sales'?await allRows('sale_items',q=>q.eq('sale_id',id).gt('quantity',0).order('created_at').order('id')):kind==='purchases'?await allRows('purchase_items',q=>q.eq('purchase_id',id)):[];
   const payments=kind==='sales'?await allRows('customer_payments',q=>q.eq('sale_id',id)):kind==='purchases'?await allRows('supplier_payments',q=>q.eq('purchase_id',id)):[];
   return {record:data,items,payments};
 }
@@ -180,7 +180,8 @@ export async function updateSaleBill({ saleId, payload, originalSale }) {
       product_id: it.product_id,
       quantity: Number(it.quantity),
       price: Number(it.price),
-      ...(it.delivery_date !== undefined ? { delivery_date: it.delivery_date || null } : {})
+      ...(it.delivery_date !== undefined ? { delivery_date: it.delivery_date || null } : {}),
+      ...(it.delivery_location !== undefined ? { delivery_location: it.delivery_location || null } : {})
     }))
   };
 

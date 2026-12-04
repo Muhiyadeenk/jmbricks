@@ -16,4 +16,13 @@ function Application() {
   if (!configuration.configured || !session || recovering) return <AuthScreen onPreview={() => setShowPreview(true)} />;
   return <HashRouter><ConnectedWorkspace key={session.user.id}/></HashRouter>;
 }
+// Prevent mouse wheel scrolling from accidentally incrementing/decrementing number inputs
+if (typeof document !== 'undefined') {
+  document.addEventListener('wheel', (e) => {
+    if (e.target instanceof HTMLInputElement && e.target.type === 'number' && document.activeElement === e.target) {
+      e.target.blur();
+    }
+  }, { passive: true });
+}
+
 createRoot(document.getElementById('root')).render(<React.StrictMode><AuthProvider><Application/></AuthProvider></React.StrictMode>);

@@ -433,7 +433,7 @@ export function buildInvoicePdfBytes(data, logoData = null) {
     items.forEach((item, i) => {
       const prod = data.catalog?.products?.find(p => p.id === item.product_id);
       let desc = prod?.size_label || (prod?.brick_size ? `${prod.brick_size} inch Brick` : '') || item.product_name || 'Finished Brick';
-      const itLoc = item.location || (itemLocs.find(l => l.product_id === item.product_id)?.location);
+      const itLoc = item.delivery_location || item.location || (itemLocs.find(l => (l.id && l.id === item.id) || (!l.id && l.product_id === item.product_id))?.location);
       if (itLoc) {
         desc += ` (${itLoc})`;
       }
