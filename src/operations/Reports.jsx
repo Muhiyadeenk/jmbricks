@@ -320,7 +320,7 @@ export default function Reports({ settings, revision, owner, previewLoader, prev
 
     if (dbDetails.loaded && dbDetails.sales.length > 0) {
       const saleIds = new Set(dbDetails.sales.map(s => s.id));
-      const relevantItems = (dbDetails.saleItems || []).filter(it => saleIds.has(it.sale_id) && Number(it.quantity || 0) > 0);
+      const relevantItems = (dbDetails.saleItems || []).filter(it => saleIds.has(it.sale_id) && !it.deleted_at && Number(it.quantity || 0) > 0);
 
       // Group items by size
       const bySizeMap = {};

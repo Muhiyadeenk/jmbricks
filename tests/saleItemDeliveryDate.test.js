@@ -246,3 +246,42 @@ test('updateSaleBill preserves duplicate product_id line items separately in edi
     delivery_location: 'Site B'
   });
 });
+
+test('updateSaleBill forwards paid, payment_method, and supports editing multiple 5-inch brick lines + adding a new 5-inch line', async () => {
+  let captured = null;
+  const api = loadApi(async (fnName, params) => {
+    captured = { fnName, params };
+    return { data: { id: params.p_sale_id, receipt_number: 205, total: 53300, paid: 20000, outstanding: 33300 }, error: null };
+  });
+
+  const result = await api.updateSaleBill({
+    saleId: 's3',
+    payload: {
+      date: '2026-12-04',
+      contact_id: 'c1',
+      name: 'A K Builders',
+      phone: '9446663786',
+      discount: '0',
+      paid: '20000',
+      payment_method: 'upi',
+      notes: '',
+      items: [
+        { id: 'item-a', product_id: 'p5', quantity: '500', price: '41', delivery_date: '2026-12-05', delivery_location: 'Site 1' },
+        { id: 'item-b', product_id: 'p5', quantity: '400', price: '41', delivery_date: '2026-12-09', delivery_location: 'Site 2' },
+        { product_id: 'p5', quantity: '400', price: '41', delivery_date: '2026-12-12', delivery_location: 'Site 3' }
+      ]
+    }
+  });
+
+  assert.equal(captured.fnName, 'edit_sale');
+  assert.equal(captured.params.p_payload.paid, '20000');
+  assert.equal(captured.params.p_payload.payment_method, 'upi');
+  assert.equal(captured.params.p_payload.items.length, 3);
+  assert.equal(captured.params.p_payload.items[0].id, 'item-a');
+  assert.equal(captured.params.p_payload.items[0].quantity, 500);
+  assert.equal(captured.params.p_payload.items[1].id, 'item-b');
+  assert.equal(captured.params.p_payload.items[1].delivery_date, '2026-12-09');
+  assert.equal(captured.params.p_payload.items[2].id, undefined);
+  assert.equal(captured.params.p_payload.items[2].quantity, 400);
+  assert.equal(result.outstanding, 33300);
+});

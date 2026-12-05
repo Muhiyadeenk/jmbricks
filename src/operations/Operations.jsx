@@ -124,9 +124,9 @@ export default function Operations({profile,settings}) {
           deliveryLocation: primaryLocation || '',
           extraLocations: extraLocations || [],
           discount: saleData.record.discount != null && Number(saleData.record.discount) > 0 ? String(saleData.record.discount) : '',
-          paid: saleData.payments?.[0]?.amount != null && Number(saleData.payments[0].amount) > 0
-            ? String(saleData.payments[0].amount)
-            : (saleData.record.amount_received != null && Number(saleData.record.amount_received) > 0 ? String(saleData.record.amount_received) : ''),
+          paid: saleData.record.amount_received != null && Number(saleData.record.amount_received) > 0
+            ? String(saleData.record.amount_received)
+            : (saleData.payments?.[0]?.amount != null && Number(saleData.payments[0].amount) > 0 ? String(saleData.payments[0].amount) : ''),
           payment_method: saleData.payments?.[0]?.payment_method || 'cash',
           notes: userNotes,
           items: (saleData.items || []).map(i => {
@@ -276,7 +276,7 @@ export default function Operations({profile,settings}) {
         </Card>
       )}
       {page === 'reports' && <Reports settings={settings} revision={revision} owner={owner} />}
-    {modal&&!pending&&<OperationForm key={`${modal.kind}-${modal.initial.id||''}`} {...modal} catalog={catalog} settings={settings} busy={busy} error={saveError} onSubmit={submit} onClose={()=>setModal(null)} onCustomerUpdate={cust => {
+    {modal&&!pending&&<OperationForm key={`${modal.kind}-${modal.initial.saleId||modal.initial.id||''}-${revision}`} {...modal} catalog={catalog} settings={settings} busy={busy} error={saveError} onSubmit={submit} onClose={()=>setModal(null)} onCustomerUpdate={cust => {
       if (cust) {
         if (cust._deleted) {
           setCatalog(prev => ({ ...prev, customers: prev.customers.filter(c => c.id !== cust.id) }));

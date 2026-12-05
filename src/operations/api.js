@@ -127,7 +127,7 @@ export async function detail(kind,id) {
   const f=formats[kind];
   const {data,error}=await supabase.from(f.table).select('*').eq('id',id).single();
   if(error)throw error;
-  const items=kind==='sales'?await allRows('sale_items',q=>q.eq('sale_id',id).gt('quantity',0).order('created_at').order('id')):kind==='purchases'?await allRows('purchase_items',q=>q.eq('purchase_id',id)):[];
+  const items=kind==='sales'?await allRows('sale_items',q=>q.eq('sale_id',id).is('deleted_at',null).order('created_at').order('id')):kind==='purchases'?await allRows('purchase_items',q=>q.eq('purchase_id',id)):[];
   const payments=kind==='sales'?await allRows('customer_payments',q=>q.eq('sale_id',id)):kind==='purchases'?await allRows('supplier_payments',q=>q.eq('purchase_id',id)):[];
   return {record:data,items,payments};
 }
@@ -174,6 +174,8 @@ export async function updateSaleBill({ saleId, payload, originalSale }) {
     name: payload.name || originalSale?.record?.customer_name || '',
     phone: payload.phone || originalSale?.record?.customer_phone || '',
     discount: payload.discount != null && payload.discount !== '' ? String(payload.discount) : '0',
+    ...(payload.paid !== undefined ? { paid: payload.paid != null && payload.paid !== '' ? String(payload.paid) : '0' } : {}),
+    ...(payload.payment_method !== undefined ? { payment_method: payload.payment_method } : {}),
     notes: payload.notes || '',
     items: (payload.items || []).map(it => ({
       id: it.id,
